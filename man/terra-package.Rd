@@ -40,7 +40,7 @@ Below is a list of some of the most important methods grouped by theme.
     \code{\link{[[<-}} \tab Replace or add a SpatRaster layer \cr
     \code{\link{$<-}} \tab Replace or add a SpatRaster layer \cr
     \code{\link{selectRange}} \tab Select cell values from different layers using an index layer\cr
-    \code{\link{rep}} \tab Repeat layers or a SpatRaster \cr
+    \code{\link{rep}} \tab Repeat layers of a SpatRaster \cr
     \code{\link{split}} \tab Make a list of single layer SpatRasters\cr
     \code{\link{as.character}} \tab Get a character representation of a SpatRaster geometry\cr	
   --------------------------- \tab ------------------------------------------------------------------------------------------ \cr
@@ -132,7 +132,7 @@ Also see the methods in section VIII
     \code{\link{thresh}} \tab Threshold raster layers \cr
     \code{\link{identical}} \tab Test near-identity of SpatRaster objects \cr
     \code{\link{all.equal}} \tab Compare SpatRaster objects with a degree of tolerance \cr
-    \code{\link{divide}} \tab Divide rasters in areas of equal cell value sums \cr
+    \code{\link{divide}} \tab Divide rasters in areas of equal cell value sums or equal numbers of non-NA cells \cr
 
   --------------------------- \tab ------------------------------------------------------------------------------------------ \cr
   }

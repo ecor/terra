@@ -56,7 +56,7 @@ There is a separate help file for plotting a \code{\link[=plot,SpatGraticule,mis
 
 \arguments{
   \item{x}{SpatRaster or SpatVector}
-  \item{y}{missing or positive integer or name indicating the layer(s) or attributes(s) to be plotted}
+  \item{y}{missing or positive integer or name indicating the layer(s) or attribute(s) to be plotted}
   \item{col}{character vector to specify the colors to use. The default is \code{map.pal("viridis", 100)}. The default can be changed with the \code{terra.pal} option. For example: \code{options(terra.pal=terrain.colors(10))}. If \code{x} is a \code{SpatRaster} it can also be a \code{data.frame} with two columns (value, color) for a "classes" type legend or with three columns (from, to, color) for an "interval" type legend. If \code{x} is a \code{SpatVector} it can also be a \code{data.frame} with two columns (value, color) or a named vector (value=color) for a "classes" type legend. If \code{x} is a SpatVectorCollection, a list can be provided with colors for each SpatVector}
   \item{type}{character. Type of map/legend. One of "continuous", "classes", or "interval". If not specified, the type is chosen based on the data}
   \item{mar}{numeric vector of length 4 to set the margins of the plot (to make space for the legend). The default is (3.1, 3.1, 2.1, 7.1) for a single plot with a legend and (3.1, 3.1, 2.1, 2.1) otherwise. The default for a RGB raster is 0. Use \code{mar=NA} to not set the margins}
@@ -117,7 +117,7 @@ There is a separate help file for plotting a \code{\link[=plot,SpatGraticule,mis
   \item{zebra}{logical. If \code{TRUE} a "zebra-box" is added to the axes (ignored when \code{add=TRUE}). The width of the zebra-box can be set with additional argument \code{zebra.cex}. The colors can be changed with additional argument \code{zebra.col}}  
   \item{nc}{positive integer. Optional. The number of columns to divide the plotting device in (when plotting multiple layers)}
   \item{nr}{positive integer. Optional. The number of rows to divide the plotting device in (when plotting multiple layers)}
-  \item{main}{character. Main plot titles (one for each layer to be plotted). You can use arguments \code{cex.main}, \code{font.main}, \code{col.main} to change the appearance; and \code{loc.main} to change the location of the main title (either two coordinates, or a character value such as "topleft"). You can also use \code{sub=""} for a subtitle. See \code{\link{title}}}
+  \item{main}{character. Main plot titles (one for each layer to be plotted). You can use arguments \code{cex.main}, \code{font.main}, \code{col.main} to change the appearance; and \code{loc.main} to change the location of the main title (either two coordinates, or a character value such as "topleft"). You can also use \code{sub=""} for a subtitle. See \code{\link{title}}. For a single layer or attribute the default is no title; \code{main=TRUE} uses the layer or column name}
   \item{maxnl}{positive integer. Maximum number of layers to plot (for a multi-layer object).}
   \item{add}{logical. If \code{TRUE} add the object to the current plot}
   \item{ext}{SpatExtent or other object for which \code{\link{ext}} returns one. Can be used instead of xlim and ylim to set the extent of the plot}
@@ -143,6 +143,8 @@ other plot types: \code{\link[=plot,SpatRaster,SpatRaster-method]{scatterplot}, 
 f <- system.file("ex/elev.tif", package="terra") 
 r <- rast(f)
 plot(r)
+
+plot(r, main=TRUE)
 
 plot(r, type="interval")
 
