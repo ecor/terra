@@ -63,7 +63,7 @@ Below is a list of some of the most important methods grouped by theme.
 | `[[<-` | Replace or add a SpatRaster layer |
 | `$<-` | Replace or add a SpatRaster layer |
 | [`selectRange`](https://rspatial.github.io/terra/reference/selectRange.md) | Select cell values from different layers using an index layer |
-| [`rep`](https://rspatial.github.io/terra/reference/rep.md) | Repeat layers or a SpatRaster |
+| [`rep`](https://rspatial.github.io/terra/reference/rep.md) | Repeat layers of a SpatRaster |
 | [`split`](https://rspatial.github.io/terra/reference/split.md) | Make a list of single layer SpatRasters |
 | [`as.character`](https://rdrr.io/r/base/character.html) | Get a character representation of a SpatRaster geometry |
 | ————————— | —————————————————————————————— |
@@ -151,7 +151,7 @@ Also see the methods in section VIII
 | [`thresh`](https://rspatial.github.io/terra/reference/thresh.md) | Threshold raster layers |
 | [`identical`](https://rspatial.github.io/terra/reference/identical.md) | Test near-identity of SpatRaster objects |
 | [`all.equal`](https://rspatial.github.io/terra/reference/all.equal.md) | Compare SpatRaster objects with a degree of tolerance |
-| [`divide`](https://rspatial.github.io/terra/reference/divide.md) | Divide rasters in areas of equal cell value sums |
+| [`divide`](https://rspatial.github.io/terra/reference/divide.md) | Divide rasters in areas of equal cell value sums or equal numbers of non-NA cells |
 | ————————— | —————————————————————————————— |
 
 ## IV. Zonal and global methods

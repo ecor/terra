@@ -52,5 +52,5 @@ character
 
 ``` r
 tmpFiles()
-#> [1] "/tmp/Rtmp7d3xhg/spat_22be1218a17_8894_DvggOkjkTOQeAAI.vrt"
+#> [1] "/tmp/Rtmpofht5n/spat_227053738543_8816_DvggOkjkTOQeAAI.vrt"
 ```
