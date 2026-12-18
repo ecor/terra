@@ -99,47 +99,46 @@ bool setRat(GDALRasterBand *poBand, SpatDataFrame &d) {
 	if (nr == 0) return true;
 
 //	GDALRasterAttributeTable *pRat = poBand->GetDefaultRAT();
-	GDALDefaultRasterAttributeTable *pRat = new GDALDefaultRasterAttributeTable();
+	GDALDefaultRasterAttributeTable rat;
 
 	for (size_t i=0; i<d.ncol(); i++) {
 		const char *fn = d.names[i].c_str();
 		if (d.itype[i] == 0) {
-			if (pRat->CreateColumn(fn, GFT_Real, GFU_Generic) != CE_None) {
+			if (rat.CreateColumn(fn, GFT_Real, GFU_Generic) != CE_None) {
 				return false;
 			};
 		} else if (d.itype[i] == 1) {
-			if (pRat->CreateColumn(fn, GFT_Integer, GFU_Generic) != CE_None) {
+			if (rat.CreateColumn(fn, GFT_Integer, GFU_Generic) != CE_None) {
 				return false;
 			}
 		} else {
-			if (pRat->CreateColumn(fn, GFT_String, GFU_Generic) != CE_None) {
+			if (rat.CreateColumn(fn, GFT_String, GFU_Generic) != CE_None) {
 				return false;
 			}
 		}
 	}
 
-	pRat->SetRowCount(nr);
+	rat.SetRowCount(nr);
 	for (size_t i=0; i<d.ncol(); i++) {
 		if (d.itype[i] == 0) {
 			std::vector<double> v = d.dv[d.iplace[i]];
-			if( pRat->ValuesIO(GF_Write, i, 0, nr, &v[0]) != CE_None ) {
+			if( rat.ValuesIO(GF_Write, i, 0, nr, &v[0]) != CE_None ) {
 				return false;
 			}
 		} else if (d.itype[i] == 1) {
 			std::vector<long> v = d.iv[d.iplace[i]];
 			for (size_t j=0; j<v.size(); j++) {
-				pRat->SetValue(j, i, (int)v[j]);
+				rat.SetValue(j, i, (int)v[j]);
 			}
 		} else {
 			std::vector<std::string> v = d.sv[d.iplace[i]];
 			for (size_t j=0; j<v.size(); j++) {
-				pRat->SetValue(j, i, v[j].c_str());
+				rat.SetValue(j, i, v[j].c_str());
 			}
 		}
 	}
 
-	CPLErr err = poBand->SetDefaultRAT(pRat);
-	delete pRat;
+	CPLErr err = poBand->SetDefaultRAT(&rat);
 	return (err == CE_None);
 }
 
@@ -205,12 +204,11 @@ bool setBandCategories(GDALRasterBand *poBand, std::vector<long> value, std::vec
 	for (size_t i=0; i<value.size(); i++) {
 		s[value[i]] = labs[i];
 	}
-	char **slabs = NULL;
+	CSLGuard slabs;
 	for (size_t i = 0; i < s.size(); i++) {
-		slabs = CSLAddString(slabs, s[i].c_str());
+		slabs.addString(s[i].c_str());
 	}
 	CPLErr err = poBand->SetCategoryNames(slabs);
-	CSLDestroy(slabs);
 	return (err == CE_None);
 }
 
@@ -488,7 +486,7 @@ bool SpatRaster::writeStartGDAL(SpatOptions &opt, const std::vector<std::string>
 	if (std::find(opt.gdal_options.begin(), opt.gdal_options.end(), streamstr) != opt.gdal_options.end()) {
 		compute_stats = false;
 	}
-	char **papszOptions = set_GDAL_options(driver, diskNeeded, writeRGB, opt.parallel, opt.threads, opt.gdal_options);
+	CSLGuard papszOptions(set_GDAL_options(driver, diskNeeded, writeRGB, opt.parallel, opt.threads, opt.gdal_options));
 
 /*	if (driver == "GTiff") {
 		GDAL_tiff_options(diskNeeded > 4194304000, writeRGB, opt);
@@ -507,18 +505,18 @@ bool SpatRaster::writeStartGDAL(SpatOptions &opt, const std::vector<std::string>
 
 	//bool isncdf = ((driver == "netCDF" && opt.get_ncdfcopy()));
 
-	GDALDataset *poDS;
+	GDALDatasetGuard poDS;
 	// COG has DCAP_CREATE since GDAL 3.13, but its Create() path crashes when using
 	// block by block via RasterIO see #2095. So we use CreateCopy as before 3.13
 	bool force_createcopy = (driver == "COG");
 	if (!force_createcopy && CSLFetchBoolean( papszMetadata, GDAL_DCAP_CREATE, FALSE)) {
-		poDS = poDriver->Create(filename.c_str(), ncol(), nrow(), nlyr(), gdt, papszOptions);
+		poDS.reset(poDriver->Create(filename.c_str(), ncol(), nrow(), nlyr(), gdt, papszOptions));
 	} else if (CSLFetchBoolean( papszMetadata, GDAL_DCAP_CREATECOPY, FALSE)) {
 		copy_driver = driver;
 		gdal_options = opt.gdal_options;
 		if (canProcessInMemory(opt)) {
 			poDriver = GetGDALDriverManager()->GetDriverByName("MEM");
-			poDS = poDriver->Create("", ncol(), nrow(), nlyr(), gdt, papszOptions);
+			poDS.reset(poDriver->Create("", ncol(), nrow(), nlyr(), gdt, papszOptions));
 		} else {
 			//std::string driver = opt.get_filetype();
 			//std::string f = tempFile(opt.get_tempdir(), opt.pid, "");
@@ -542,38 +540,36 @@ bool SpatRaster::writeStartGDAL(SpatOptions &opt, const std::vector<std::string>
 				setError("invalid driver");
 				return false;
 			}
-			poDS = poDriver->Create(f.c_str(), ncol(), nrow(), nlyr(), gdt, papszOptions);
+			poDS.reset(poDriver->Create(f.c_str(), ncol(), nrow(), nlyr(), gdt, papszOptions));
 		}
 	} else {
 		setError("cannot write this format: "+ driver);
-		CSLDestroy( papszOptions );
 		return false;
 	}
 
-	CSLDestroy( papszOptions );
-	if (poDS == NULL) {
+	papszOptions.reset();
+	if (!poDS) {
 		//if (!filepath_exists(filename)) {
 		//	setError("failed writing "+ driver + " file. Path does not exist:\n   " + filename);
 		//} else {
 			setError("failed writing "+ driver + " file");
 		//}
-		GDALClose( (GDALDatasetH) poDS );
 		return false;
 	}
 
     #ifdef useRcpp
 	if (opt.verbose) {
 		double gb = 1073741824;
-		char **filelist = poDS->GetFileList();
+		CSLGuard filelist(poDS->GetFileList());
 		std::vector <std::string> files;
-		if (filelist != NULL) {
-			for (size_t i=0; filelist[i] != NULL; i++) {
-				std::string thefile = filelist[i];
+		if (filelist) {
+			for (size_t i=0; filelist.get()[i] != NULL; i++) {
+				std::string thefile = filelist.get()[i];
 				std::replace( thefile.begin(), thefile.end(), '\\', '/');
 				files.push_back(thefile);
 			}
 		}
-		CSLDestroy( filelist );
+		filelist.reset();
 		for (size_t i=0; i<files.size(); i++) {
 			Rcpp::Rcout<< "filename      : " << files[i] << std::endl;
 		}
@@ -739,7 +735,7 @@ bool SpatRaster::writeStartGDAL(SpatOptions &opt, const std::vector<std::string>
 				poBand->SetNoDataValue(255);
 			} else if (datatype == "INT1S") {
 				poBand->SetNoDataValue(-128); //GDT_Int8
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 // no Int64
 #else 
 			} else if (datatype == "INT8S") {
@@ -795,7 +791,13 @@ bool SpatRaster::writeStartGDAL(SpatOptions &opt, const std::vector<std::string>
 	OGRErr erro = oSRS.SetFromUserInput(&crs[0]);
 	if (erro == 4) {
 		setError("CRS failure");
-		GDALClose( (GDALDatasetH) poDS );
+		poDS.close();
+		std::string created = copy_driver.empty() ? filename : copy_filename;
+		if (!created.empty()) {
+			VSIUnlink(created.c_str());
+		}
+		copy_driver = "";
+		copy_filename = "";
 		return false ;
 	}
 	char *pszSRS_WKT = NULL;
@@ -867,7 +869,7 @@ bool SpatRaster::writeStartGDAL(SpatOptions &opt, const std::vector<std::string>
 	}
 */
 
-	source[0].gdalconnection = poDS;
+	source[0].gdalconnection = poDS.releasePtr();
 	return true;
 }
 
@@ -1015,9 +1017,9 @@ bool SpatRaster::writeValuesGDAL(std::vector<double> &vals, size_t startrow, siz
 		err = source[0].gdalconnection->RasterIO(GF_Write, startcol, startrow, ncols, nrows, &vals[0], ncols, nrows, GDT_Float64, nl, NULL, 0, 0, 0, NULL );
 	} else {
 		if (datatype == "INT8S") {
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 			setError("cannot write INT8S values with GDAL < 3.5");
-			GDALClose( source[0].gdalconnection );
+			writeAbort();
 			return false;	
 #else 			
 			std::vector<int64_t> vv;
@@ -1037,20 +1039,20 @@ bool SpatRaster::writeValuesGDAL(std::vector<double> &vals, size_t startrow, siz
 			tmp_min_max_na(vv, vals, na, (double)INT16_MIN, (double)INT16_MAX);
 			err = source[0].gdalconnection->RasterIO(GF_Write, startcol, startrow, ncols, nrows, &vv[0], ncols, nrows, GDT_Int16, nl, NULL, 0, 0, 0, NULL );
 		} else if (datatype == "INT1S") {
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 7
+#if GDAL_VERSION_NUM < 3070000
 			setError("cannot write INT1S values with GDAL < 3.7");
-			GDALClose( source[0].gdalconnection );
+			writeAbort();
 			return false;	
 #else 			
 			std::vector<int8_t> vv;
-			tmp_min_max_na(vv, vals, na, -127.0, 128.0);
+			tmp_min_max_na(vv, vals, na, -128.0, 127.0);
 			err = source[0].gdalconnection->RasterIO(GF_Write, startcol, startrow, ncols, nrows, &vv[0], ncols, nrows, GDT_Int8, nl, NULL, 0, 0, 0, NULL );
 #endif
 
 		} else if (datatype == "INT8U") {
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 			setError("cannot write INT8U values with GDAL < 3.5");
-			GDALClose( source[0].gdalconnection );
+			writeAbort();
 			return false;	
 #else 			
 			std::vector<uint64_t> vv;
@@ -1077,14 +1079,14 @@ bool SpatRaster::writeValuesGDAL(std::vector<double> &vals, size_t startrow, siz
 			err = source[0].gdalconnection->RasterIO(GF_Write, startcol, startrow, ncols, nrows, &vv[0], ncols, nrows, GDT_Byte, nl, NULL, 0, 0, 0, NULL );
 		} else {
 			setError("bad datatype");
-			GDALClose( source[0].gdalconnection );
+			writeAbort();
 			return false;
 		}
 	}
 
 	if (err != CE_None ) {
 		setError("cannot write values (err: " + std::to_string(err) +")");
-		GDALClose( source[0].gdalconnection );
+		writeAbort();
 		return false;
 	}
 
@@ -1134,53 +1136,45 @@ bool SpatRaster::writeStopGDAL() {
 
 	if (copy_driver.empty()) {
 		GDALClose( (GDALDatasetH) source[0].gdalconnection );
+		source[0].gdalconnection = NULL;
 	} else {
-		GDALDataset *newDS;
 		GDALDriver *poDriver;
-		char **papszOptions = set_GDAL_options(copy_driver, 0.0, false, false, 0, gdal_options);
+		CSLGuard papszOptions(set_GDAL_options(copy_driver, 0.0, false, false, 0, gdal_options));
 		poDriver = GetGDALDriverManager()->GetDriverByName(copy_driver.c_str());
 		if (copy_filename.empty()) {
-			newDS = poDriver->CreateCopy(source[0].filename.c_str(),
-				source[0].gdalconnection, FALSE, papszOptions, NULL, NULL);
-			if( newDS == NULL )  {
+			GDALDatasetGuard srcDS(source[0].gdalconnection);
+			source[0].gdalconnection = NULL;
+			GDALDatasetGuard newDS(poDriver->CreateCopy(source[0].filename.c_str(),
+				srcDS.ptr(), FALSE, papszOptions, NULL, NULL));
+			if (!newDS) {
 				setError("mem copy create failed for "+ copy_driver);
 				copy_driver = "";
-				GDALClose( (GDALDatasetH) newDS );
-				GDALClose( (GDALDatasetH) source[0].gdalconnection );
 				return false;
 			}
 			copy_driver = "";
-			GDALClose( (GDALDatasetH) newDS );
-			GDALClose( (GDALDatasetH) source[0].gdalconnection );
 		} else {
 			GDALClose( (GDALDatasetH) source[0].gdalconnection );
+			source[0].gdalconnection = NULL;
 
-			GDALDataset *oldDS = openGDAL(copy_filename.c_str(), GDAL_OF_RASTER | GDAL_OF_READONLY, source[0].open_drivers, source[0].open_ops);
-
-			if( oldDS == NULL )  {
+			GDALDatasetGuard oldDS(openGDAL(copy_filename.c_str(), GDAL_OF_RASTER | GDAL_OF_READONLY, source[0].open_drivers, source[0].open_ops));
+			if (!oldDS) {
 				setError("file copy create failed for "+ copy_driver);
 				copy_driver = "";
 				copy_filename = "";
-				GDALClose( (GDALDatasetH) oldDS );
 				return false;
 			}
 
-			newDS = poDriver->CreateCopy(source[0].filename.c_str(),
-				oldDS, FALSE, papszOptions, NULL, NULL);
-			if( newDS == NULL )  {
+			GDALDatasetGuard newDS(poDriver->CreateCopy(source[0].filename.c_str(),
+				oldDS.ptr(), FALSE, papszOptions, NULL, NULL));
+			if (!newDS) {
 				setError("copy create failed for "+ copy_driver);
 				copy_driver = "";
 				copy_filename = "";
-				GDALClose( (GDALDatasetH) oldDS );
-				GDALClose( (GDALDatasetH) newDS );
 				return false;
 			}
 			copy_driver = "";
 			copy_filename = "";
-			GDALClose( (GDALDatasetH) oldDS );
-			GDALClose( (GDALDatasetH) newDS );
 		}
-		CSLDestroy(papszOptions);
 	}
 	source[0].hasValues = true;
 
@@ -1265,8 +1259,8 @@ bool SpatRaster::update_values(std::vector<double> &cells, std::vector<double> &
 		return false;
 	}
 
-	GDALDatasetH hDS = GDALOpen(source[0].filename.c_str(), GA_Update);
-	if (hDS == NULL) {
+	GDALDatasetGuard hDS(GDALOpen(source[0].filename.c_str(), GA_Update));
+	if (!hDS) {
 		setError("cannot open file for update: " + source[0].filename);
 		return false;
 	}
@@ -1276,7 +1270,6 @@ bool SpatRaster::update_values(std::vector<double> &cells, std::vector<double> &
 	for (size_t j = 0; j < nlyrs; j++) {
 		GDALRasterBandH hBand = GDALGetRasterBand(hDS, layers[j] + 1);
 		if (hBand == NULL) {
-			GDALClose(hDS);
 			setError("cannot access band " + std::to_string(layers[j] + 1));
 			return false;
 		}
@@ -1295,14 +1288,12 @@ bool SpatRaster::update_values(std::vector<double> &cells, std::vector<double> &
 			CPLErr err = GDALRasterIO(hBand, GF_Write, col, row, 1, 1,
 						&val, 1, 1, GDT_Float64, 0, 0);
 			if (err != CE_None) {
-				GDALClose(hDS);
 				setError("write error at cell " + std::to_string(cell + 1));
 				return false;
 			}
 		}
 	}
 
-	GDALClose(hDS);
 	return true;
 }
 
@@ -1312,13 +1303,12 @@ bool SpatRaster::update_meta(bool names, bool crs, bool ext, SpatOptions &opt) {
 		addWarning("nothing to do");
 		return false;
 	}
-	GDALDatasetH hDS;
 	size_t n=0;
 	for (size_t i=0; i<nsrc(); i++) {
 		if (source[i].memory) continue;
 		n++;
-		hDS = GDALOpen(source[i].filename.c_str(), GA_Update);
-		if (hDS == NULL) {
+		GDALDatasetGuard hDS(GDALOpen(source[i].filename.c_str(), GA_Update));
+		if (!hDS) {
 			setError("cannot open source " + std::to_string(i+1));
 			return false;
 		}
@@ -1328,7 +1318,6 @@ bool SpatRaster::update_meta(bool names, bool crs, bool ext, SpatOptions &opt) {
 				if (poBand == NULL) continue;
 				if (GDALGetRasterAccess(poBand) != GA_Update) {
 					setError("cannot update names (read-only band)");
-					GDALClose(hDS);
 					return false;
 				}
 				GDALSetDescription(poBand, source[i].getName(b).c_str());
@@ -1340,7 +1329,6 @@ bool SpatRaster::update_meta(bool names, bool crs, bool ext, SpatOptions &opt) {
 			OGRErr erro = oSRS.SetFromUserInput(&crs[0]);
 			if (erro == 4) {
 				setError("CRS failure");
-				GDALClose( hDS );
 				return false ;
 			}
 			char *pszSRS_WKT = NULL;
@@ -1363,7 +1351,6 @@ bool SpatRaster::update_meta(bool names, bool crs, bool ext, SpatOptions &opt) {
 			std::string auxf = source[i].filename + ".aux.xml";
 			VSIUnlink(auxf.c_str());
 		}
-		GDALClose(hDS);
 	}
 	if (n == 0) {
 		addWarning("update is not relevant for in-memory raster sources");

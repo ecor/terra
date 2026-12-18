@@ -311,14 +311,19 @@ bool SpatRaster::readAll() {
 	}
 
 	size_t row =0, col=0, nrows=nrow(), ncols=ncol();
-	readStart();
+	SpatReadGuard rg(*this);
+	if (!rg.start()) return false;
 	size_t n = nsrc();
 	for (size_t src=0; src<n; src++) {
 		if (!source[src].memory) {
 			readChunkGDAL(source[src].values, src, row, nrows, col, ncols);
 			if (hasError()) {
-				readStop();
 				return false;
+			}
+			if (source[src].is_multidim) {
+				readStopMulti(src);
+			} else {
+				readStopGDAL(src);
 			}
 			source[src].memory = true;
 			source[src].extset = false;
@@ -334,7 +339,7 @@ bool SpatRaster::readAll() {
 			source[src].values.resize(0);
 		}
 	}
-	readStop();
+	rg.stop();
 	if (n > 1) source.resize(1);
 
 	source[0].hasWindow = false;
@@ -355,7 +360,8 @@ std::vector<double> SpatRaster::getValues(long lyr, SpatOptions &opt) {
 		}
 	}
 	if (hw) {
-		if (!readStart()) return out;
+		SpatReadGuard rg(*this);
+		if (!rg.start()) return out;
 		if (lyr < 0) { // default; read all
 			readValues(out, 0, nrow(), 0, ncol());
 		} else {
@@ -363,7 +369,7 @@ std::vector<double> SpatRaster::getValues(long lyr, SpatOptions &opt) {
 			SpatRaster sub = subset({lyrnr}, opt);
 			sub.readValues(out, 0, nrow(), 0, ncol());
 		}
-		readStop();
+		rg.stop();
 		return out;
 	}
 
@@ -411,9 +417,10 @@ bool SpatRaster::getValuesSource(size_t src, std::vector<double> &out) {
 	}
 	if (hw) {
 		SpatRaster sub = SpatRaster(source[src]);
-		if (!readStart()) return false;
+		SpatReadGuard rg(*this);
+		if (!rg.start()) return false;
 		sub.readValues(out, 0, nrow(), 0, ncol());
-		readStop();
+		rg.stop();
 		return true;
 	}
 

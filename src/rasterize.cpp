@@ -28,25 +28,30 @@
 #include "sort.h"
 #include "gdalio.h"
 #include "vecmath.h"
+#include "geos_spat.h"
+#include <limits>
 
 
 SpatRaster SpatRaster::rasterizePoints(std::vector<double>&x, std::vector<double> &y, std::string fun, std::vector<double> &values, bool narm, double background, SpatOptions &opt) {
 
 	SpatRaster out = geometry(1, false, false, false);
 
-	if (!out.writeStart(opt, filenames())) {
-		return out;
-	}
-
 	if (y.size() != x.size()) {
 		out.setError("number of x and y coordinates do not match");
 		return out;
 	}
-	if ((fun == "count") && (values.size() != x.size()) && (!values.empty())) {
-		out.setError("number of values does not match the number of points");
-		return out;
+	if (fun == "count") {
+		if ((!values.empty()) && (values.size() != x.size())) {
+			out.setError("number of values does not match the number of points");
+			return out;
+		}
 	} else if (values.size() != x.size()) {
 		out.setError("number of values does not match the number of points");
+		return out;
+	}
+
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -278,7 +283,7 @@ SpatRaster SpatRaster::rasterizePoints(std::vector<double>&x, std::vector<double
 			if (!out.writeValues(v, out.bs.row[i], out.bs.nrows[i]))  return out;
 		}
 	}
-	out.writeStop();
+	wg.stop();
 	return out;
 }
 
@@ -334,7 +339,8 @@ SpatRaster SpatRaster::rasterizeGeom(SpatVector x, std::string unit, std::string
 		}
 		out.setNames({fun});
 		opt.ncopies = std::max(opt.ncopies, (size_t)4) * 8;
-		if (!out.writeStart(opt, filenames())) {
+		SpatWriteGuard wg(out);
+		if (!wg.start(opt, filenames())) {
 			return out;
 		}
 		for (size_t i=0; i < out.bs.n; i++) {
@@ -377,7 +383,7 @@ SpatRaster SpatRaster::rasterizeGeom(SpatVector x, std::string unit, std::string
 			}
 			if (!out.writeValues(v, out.bs.row[i], out.bs.nrows[i]))  return out;
 		}
-		out.writeStop();
+		wg.stop();
 		return(out);
 
 	}
@@ -390,12 +396,13 @@ SpatRaster SpatRaster::hardCopy(SpatOptions &opt) {
 		out.addWarning("raster has no values");
 		return out;
 	}
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
- 	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+ 	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	for (size_t i = 0; i < out.bs.n; i++) {
@@ -403,8 +410,8 @@ SpatRaster SpatRaster::hardCopy(SpatOptions &opt) {
 		readBlock(v, out.bs, i);
 		if (!out.writeBlock(v, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -515,14 +522,14 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 		out = geometry(1);
 	}
 
-	GDALDataset *vecDS = x.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>());
+	GDALDatasetGuard vecDS(x.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>()));
 	if (x.hasError()) {
 		out.setError(x.getError());
 		return out;
 	}
 
 	OGRLayer *poLayer = vecDS->GetLayer(0);
-#if GDAL_VERSION_MAJOR <= 2 && GDAL_VERSION_MINOR <= 2
+#if GDAL_VERSION_NUM < 2030000
 	OGRLayerH hLyr = poLayer;
 #else
 	OGRLayerH hLyr = poLayer->ToHandle(poLayer);
@@ -531,7 +538,7 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 	ahLayers.push_back( hLyr );
 
 	std::string driver, filename;
-	GDALDatasetH rstDS;
+	GDALDatasetH rawRstDS = NULL;
 	double naval;
 
 	if (!opt.datatype_set) {
@@ -541,9 +548,10 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 	}
 
 
-	if (!getDSh(rstDS, out, filename, driver, naval, update, background, opt)) {
+	if (!getDSh(rawRstDS, out, filename, driver, naval, update, background, opt)) {
 		return out;
 	}
+	GDALDatasetGuard rstDS(rawRstDS);
 	if (std::isnan(value)) {
 		// passing NULL instead may also work.
 		value = naval;
@@ -553,24 +561,19 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 	std::iota(bands.begin(), bands.end(), 1);
 	std::vector<double> values(out.nlyr(), value);
 
-	char** papszOptions = NULL;
+	CSLGuard papszOptions;
 	CPLErr err;
 	if (touches) {
-		papszOptions = CSLSetNameValue(papszOptions, "ALL_TOUCHED", "TRUE");
+		papszOptions.setNameValue("ALL_TOUCHED", "TRUE");
 	}
 	err = GDALRasterizeLayers(rstDS, static_cast<int>(bands.size()), &(bands[0]),
 			1, &(ahLayers[0]), NULL, NULL, &(values[0]), papszOptions, NULL, NULL);
 
-	CSLDestroy(papszOptions);
-
-//	for (size_t i=0; i<ahGeometries.size(); i++) {
-//		OGR_G_DestroyGeometry(ahGeometries[i]);
-//	}
-	GDALClose(vecDS);
+	papszOptions.reset();
+	vecDS.close();
 
 	if ( err != CE_None ) {
 		out.setError("rasterization failed");
-		GDALClose(rstDS);
 		return out;
 	}
 
@@ -585,7 +588,7 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 	GDALComputeRasterMinMax(band, false, adfMinMax);
 	GDALSetRasterStatistics(band, adfMinMax[0], adfMinMax[1], -9999, -9999);
 
-	GDALClose(rstDS);
+	rstDS.close();
 	if (driver != "MEM") {
 		out = SpatRaster(filename, {-1}, {""}, {}, {}, false, false, {});
 	}
@@ -701,7 +704,7 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 	}
 
 
-	GDALDataset *vecDS = x.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>());
+	GDALDatasetGuard vecDS(x.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>()));
 	if (x.hasError()) {
 		out.setError(x.getError());
 		return out;
@@ -721,10 +724,9 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 		}
 		OGRFeature::DestroyFeature( poFeature );
 	}
-	GDALClose(vecDS);
+	vecDS.close();
 
 	std::string driver;
-	GDALDatasetH rstDS;
 	double naval;
 	if (add) {	background = 0;	}
 	std::vector<int> bands(out.nlyr());
@@ -732,7 +734,11 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 	rep_each(values, out.nlyr());
 
 	SpatRaster temp = out;
-  	if (!out.writeStart(opt, filenames())) {
+	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
+		for (size_t i=0; i<ogrGeoms.size(); i++) {
+			OGR_G_DestroyGeometry(ogrGeoms[i]);
+		}
 		return out;
 	}
 
@@ -741,7 +747,7 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 	SpatRaster tmp;
 	SpatOptions topt(opt);
 
-	char** papszOptions = NULL;
+	CSLGuard papszOptions;
 
 	for (size_t i = 0; i < out.bs.n; i++) {
 
@@ -761,22 +767,23 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 				tmp = temp;
 			}
 		}
+		GDALDatasetH rawRstDS = NULL;
 		if (update) {
 			std::string filename;
-			if (!tmp.getDSh(rstDS, tmp, filename, driver, naval, update, background, topt)) {
-				return tmp;
+			if (!tmp.getDSh(rawRstDS, tmp, filename, driver, naval, update, background, topt)) {
+				hasError = true; break;
 			}
-		} else if (!tmp.getDShMEM(rstDS, tmp, naval, background, opt)) {
-			return tmp;
+		} else if (!tmp.getDShMEM(rawRstDS, tmp, naval, background, opt)) {
+			hasError = true; break;
 		}
+		GDALDatasetGuard rstDS(rawRstDS);
 
-
-		if (i==1) for (double &d : values) d = std::isnan(d) ? naval : d;
+		if (i == 0) for (double &d : values) d = std::isnan(d) ? naval : d;
 
 		CPLErr err;
 		if (ispol && touches && (nGeoms > 1)) {
 			// first to get the touches
-			if (i == 0) papszOptions = CSLSetNameValue(papszOptions, "ALL_TOUCHED", "TRUE");
+			if (i == 0) papszOptions.setNameValue("ALL_TOUCHED", "TRUE");
 			err = GDALRasterizeGeometries(rstDS,
 					static_cast<int>(bands.size()), &(bands[0]),
 					static_cast<int>(ogrGeoms.size()),
@@ -785,7 +792,6 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 
 			if ( err != CE_None ) {
 				tmp.setError("rasterization failed");
-				GDALClose(rstDS);
 				hasError = true; break;
 			}
 			//GDALFlushCache(rstDS);
@@ -799,9 +805,9 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 		} else {
 			if (i == 0)  {
 				if (touches) {
-					papszOptions = CSLSetNameValue(papszOptions, "ALL_TOUCHED", "TRUE");
+					papszOptions.setNameValue("ALL_TOUCHED", "TRUE");
 				} else if (add) {
-					papszOptions = CSLSetNameValue(papszOptions, "MERGE_ALG", "ADD");
+					papszOptions.setNameValue("MERGE_ALG", "ADD");
 				}
 			}
 			err = GDALRasterizeGeometries(rstDS,
@@ -814,29 +820,33 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 
 		if ( err != CE_None ) {
 			tmp.setError("rasterization failed");
-			GDALClose(rstDS);
 			hasError = true; break;
 		}
 
 		if (!tmp.from_gdalMEM(rstDS, false, true)) {
 			tmp.setError("rasterization failed");
-			GDALClose(rstDS);
 			hasError = true; break;
 		}
-		GDALClose(rstDS);
+		rstDS.close();
 
 		std::vector<double> v = tmp.getValues(-1, topt);
-		if (!out.writeBlock(v, i)) return out;
+		if (!out.writeBlock(v, i)) {
+			for (size_t j=0; j<ogrGeoms.size(); j++) {
+				OGR_G_DestroyGeometry(ogrGeoms[j]);
+			}
+			return out;
+		}
 	}
 
-	CSLDestroy(papszOptions);	
+	papszOptions.reset();
 	for (size_t i=0; i<ogrGeoms.size(); i++) {
 		OGR_G_DestroyGeometry(ogrGeoms[i]);
 	}
-	if (update) readStop();
-	out.writeStop();
-
-	if (hasError) return tmp; 
+	if (hasError) {
+		wg.abort();
+		return tmp;
+	}
+	wg.stop();
 
 	return out;
 }
@@ -941,6 +951,13 @@ void SpatRaster::rasterizeCellsWeights(std::vector<double> &cells, std::vector<d
 }
 
 void SpatRaster::rasterizeCellsExact(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt) {
+#ifdef GEOS3140
+	// GEOS fractions are planar. On lon/lat the weight is the share of the cell's ellipsoidal area.
+	if (!is_lonlat()) {
+		rasterizeCellsExactGEOS(cells, weights, v, opt);
+		return;
+	}
+#endif
 
 	SpatOptions ropt(opt);
 	opt.progress = nrow()+1;
@@ -1022,8 +1039,82 @@ void SpatRaster::rasterizeCellsExact(std::vector<double> &cells, std::vector<dou
 		}
 	}
 */
-
 }
+
+
+#ifdef GEOS3140
+static void exact_no_overlap(std::vector<double> &cells, std::vector<double> &weights) {
+	cells.assign(1, NAN);
+	weights.assign(1, NAN);
+}
+
+// Cell coverage from GEOS >= 3.14 (GEOSGridIntersectionFractions, formerly exactextract).
+// The grid is the raster window aligned to the polygon extent. Row 0 is the north row.
+void SpatRaster::rasterizeCellsExactGEOS(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt) {
+
+	cells.clear();
+	weights.clear();
+	if (v.size() == 0) {
+		exact_no_overlap(cells, weights);
+		return;
+	}
+
+	SpatOptions ropt(opt);
+	SpatRaster r = geometry(1);
+	r = r.crop(v.extent, "out", false, ropt);
+	if (r.hasError() || r.nrow() == 0 || r.ncol() == 0) {
+		exact_no_overlap(cells, weights);
+		return;
+	}
+	if (r.ncol() > std::numeric_limits<unsigned>::max() || r.nrow() > std::numeric_limits<unsigned>::max()) {
+		setError("exact extract window is too large");
+		return;
+	}
+	unsigned nx = (unsigned)r.ncol();
+	unsigned ny = (unsigned)r.nrow();
+	size_t ncell = (size_t)nx * (size_t)ny;
+	std::vector<float> buf(ncell, 0.f);
+
+	GEOSContextScope hGEOSCtxt;
+	std::vector<GeomPtr> g = geos_geoms(&v, hGEOSCtxt);
+	const GEOSGeometry* geom = nullptr;
+	for (size_t i = 0; i < g.size(); i++) {
+		if (g[i]) {
+			geom = g[i].get();
+			break;
+		}
+	}
+	if (geom == nullptr) {
+		exact_no_overlap(cells, weights);
+		return;
+	}
+
+	SpatExtent e = r.getExtent();
+	int ok = GEOSGridIntersectionFractions_r(hGEOSCtxt, geom,
+			e.xmin, e.ymin, e.xmax, e.ymax, nx, ny, buf.data());
+	if (!ok) {
+		setError("GEOS exact extract failed");
+		return;
+	}
+
+	int64_t row0 = rowFromY(e.ymax - r.yres() * 0.5);
+	int64_t col0 = colFromX(e.xmin + r.xres() * 0.5);
+	cells.reserve(64);
+	weights.reserve(64);
+	for (unsigned i = 0; i < ny; i++) {
+		for (unsigned j = 0; j < nx; j++) {
+			float f = buf[(size_t)i * nx + j];
+			if (f > 0.f) {
+				cells.push_back(cellFromRowCol(row0 + (int64_t)i, col0 + (int64_t)j));
+				weights.push_back((double)f);
+			}
+		}
+	}
+	if (cells.empty()) {
+		exact_no_overlap(cells, weights);
+	}
+}
+#endif
 
 
 void SpatRaster::rasterizeLinesLength(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt) {

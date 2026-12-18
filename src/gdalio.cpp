@@ -16,6 +16,7 @@
 // along with spat. If not, see <http://www.gnu.org/licenses/>.
 
 #include <unordered_map>
+#include <numeric>
 
 #include "ogr_spatialref.h"
 
@@ -215,24 +216,22 @@ std::string sectostr(int x) {
 
 GDALDataset* openGDAL(std::string filename, unsigned OpenFlag, std::vector<std::string> allowed_drivers, std::vector<std::string> open_options) {
 
-	char ** openops = NULL;
 	// for ncdf
 //	openops = CSLSetNameValue(openops, "@HONOUR_VALID_RANGE", "NO");
 
+	CSLGuard openops;
 	for (size_t i=0; i<open_options.size(); i++) {
 		std::vector<std::string> opt = strsplit(open_options[i], "=");
 		if (opt.size() == 2) {
-			openops = CSLSetNameValue(openops, opt[0].c_str(), opt[1].c_str());
+			openops.setNameValue(opt[0].c_str(), opt[1].c_str());
 		}
 	}
-	char ** drivers = NULL;
+	CSLGuard drivers;
 	for (size_t i=0; i<allowed_drivers.size(); i++) {
-		drivers = CSLAddString(drivers, allowed_drivers[i].c_str());
+		drivers.addString(allowed_drivers[i].c_str());
 	}
 
 	GDALDataset *poDataset = static_cast<GDALDataset*>(GDALOpenEx( filename.c_str(), OpenFlag, drivers, openops, NULL));
-	CSLDestroy(openops);
-	CSLDestroy(drivers);
 	return poDataset;
 }
 
@@ -242,8 +241,8 @@ std::vector<std::string> get_metadata(std::string filename) {
 	std::vector<std::string> out;
 
 	std::vector<std::string> ops;
-    GDALDataset *poDataset = openGDAL(filename, GDAL_OF_RASTER | GDAL_OF_READONLY, ops, ops);
-    if( poDataset == NULL )  {
+    GDALDatasetGuard poDataset(openGDAL(filename, GDAL_OF_RASTER | GDAL_OF_READONLY, ops, ops));
+    if( !poDataset )  {
 		return out;
 	}
 
@@ -253,15 +252,14 @@ std::vector<std::string> get_metadata(std::string filename) {
 			out.push_back(*m++);
 		}
 	}
-	GDALClose( (GDALDatasetH) poDataset );
 	return out;
 }
 
 
 std::vector<std::string> get_metadata_sds(std::string filename) {
 	std::vector<std::string> meta;
-    GDALDataset *poDataset = openGDAL(filename, GDAL_OF_RASTER | GDAL_OF_READONLY, meta, meta);
-    if( poDataset == NULL )  {
+    GDALDatasetGuard poDataset(openGDAL(filename, GDAL_OF_RASTER | GDAL_OF_READONLY, meta, meta));
+    if( !poDataset )  {
 		return meta;
 	}
   CSLConstList metadata = poDataset->GetMetadata("SUBDATASETS");
@@ -270,7 +268,6 @@ std::vector<std::string> get_metadata_sds(std::string filename) {
 			meta.push_back(metadata[i]);
 		}
 	}
-	GDALClose( (GDALDatasetH) poDataset );
 	return meta;
 }
 
@@ -365,9 +362,9 @@ std::vector<std::vector<std::string>> sdinfo(std::string fname) {
 
 	std::vector<std::vector<std::string>> out(6);
 	std::vector<std::string> ops;
-    GDALDataset *poDataset = openGDAL(fname, GDAL_OF_RASTER | GDAL_OF_READONLY, ops, ops);
+	GDALDatasetGuard poDataset(openGDAL(fname, GDAL_OF_RASTER | GDAL_OF_READONLY, ops, ops));
 
-    if( poDataset == NULL ) {
+    if( !poDataset ) {
 		if (!file_exists(fname)) {
 			out[0] = std::vector<std::string> {"no such file"};
 		} else {
@@ -378,7 +375,6 @@ std::vector<std::vector<std::string>> sdinfo(std::string fname) {
   CSLConstList metadata = poDataset->GetMetadata("SUBDATASETS");
 	if (metadata == NULL) {
 		out[0] = std::vector<std::string> {"no subdatasets"};
-		GDALClose( (GDALDatasetH) poDataset );
 		return out;
 	}
 	std::vector<std::string> meta;
@@ -386,7 +382,6 @@ std::vector<std::vector<std::string>> sdinfo(std::string fname) {
 		meta.push_back(metadata[i]);
 	}
 	if (meta.empty()) {
-		GDALClose( (GDALDatasetH) poDataset );
 		out[0] = std::vector<std::string> {"no subdatasets"};
 		return out;
 	}
@@ -426,7 +421,7 @@ std::vector<std::vector<std::string>> sdinfo(std::string fname) {
 			}
 		}
 	}
-	GDALClose( (GDALDatasetH) poDataset );
+	poDataset.close();
 	//var.resize(name.size());
 	out[0] = name;
 	out[1] = var;
@@ -440,7 +435,7 @@ std::vector<std::vector<std::string>> sdinfo(std::string fname) {
 
 
 
-#if GDAL_VERSION_MAJOR <= 2 && GDAL_VERSION_MINOR < 1
+#if GDAL_VERSION_NUM < 2010000
 
 std::string SpatRaster::make_vrt(std::vector<std::string> filenames, std::vector<std::string> options, SpatOptions &opt) {
 	setError( "GDAL version >= 2.1 required for vrt");
@@ -476,29 +471,29 @@ std::string SpatRaster::make_vrt(std::vector<std::string> filenames, std::vector
 		return("");
 	}
 
-	char **names = NULL;
+	CSLGuard names;
 	for (std::string& f : filenames) {
-		names = CSLAddString(names, f.c_str());
+		names.addString(f.c_str());
 	}
 	int pbUsageError;
-	GDALDataset *ds = (GDALDataset *) GDALBuildVRT(outfile.c_str(), filenames.size(), NULL, names, vrtops, &pbUsageError);
+	GDALDatasetGuard ds((GDALDataset *) GDALBuildVRT(outfile.c_str(), filenames.size(), NULL, names, vrtops, &pbUsageError));
 	GDALBuildVRTOptionsFree(vrtops);
-	CSLDestroy( names );
+	names.reset();
 
-	if(ds == NULL )  {
+	if(!ds)  {
 		setError("cannot create vrt. Error #"+ std::to_string(pbUsageError));
 		return("");
 	}
 
     size_t nSources = 0;
-	char **fileList = ds->GetFileList();
-	if (fileList != NULL) {
-		for (size_t i=0; fileList[i] != NULL; i++) {
+	CSLGuard fileList(ds->GetFileList());
+	if (fileList) {
+		for (size_t i=0; fileList.get()[i] != NULL; i++) {
 			nSources++;
 		}
-		CSLDestroy(fileList);
 	}
-	GDALClose(ds);
+	fileList.reset();
+	ds.close();
 
 	std::vector<std::string> ufo = vunique(filenames);
 	if (ufo.size() > nSources) {
@@ -515,23 +510,24 @@ std::string gdalinfo(std::string filename, std::vector<std::string> options, std
 // adapted from the 'sf' package by Edzer Pebesma et al
 
 	std::string out = "";
-	char ** opops = NULL;
+	CSLGuard opops;
 	for (size_t i=0; i<openopts.size(); i++) {
 		std::vector<std::string> opt = strsplit(openopts[i], "=");
 		if (opt.size() == 2) {
-			opops = CSLSetNameValue(opops, opt[0].c_str(), opt[1].c_str());
+			opops.setNameValue(opt[0].c_str(), opt[1].c_str());
 		}
 	}
-	GDALDatasetH ds = GDALOpenEx(filename.c_str(), GA_ReadOnly, NULL, opops, NULL);
-	//if (opops != NULL) CSLDestroy(opops);
-	if (ds == NULL) return out;
+	GDALDatasetGuard ds(GDALOpenEx(filename.c_str(), GA_ReadOnly, NULL, opops, NULL));
+	opops.reset();
+	if (!ds) return out;
 
 	std::vector <char *> options_char = string_to_charpnt(options);
 	GDALInfoOptions* opt = GDALInfoOptionsNew(options_char.data(), NULL);
 	char *val = GDALInfo(ds, opt);
-	out = val;
-	CPLFree(val);
-	GDALClose(ds);
+	if (val != NULL) {
+		out = val;
+		CPLFree(val);
+	}
 	GDALInfoOptionsFree(opt);
 	return out;
 }
@@ -540,21 +536,22 @@ std::string gdalinfo(std::string filename, std::vector<std::string> options, std
 #endif
 
 
-#if GDAL_VERSION_MAJOR >= 3 && GDAL_VERSION_MINOR >= 4
+#if GDAL_VERSION_NUM >= 3040000
 std::string gdalMDinfo(std::string filename, std::vector<std::string> options) {
 
-	GDALDatasetH ds = GDALOpenEx(filename.c_str(), GDAL_OF_MULTIDIM_RASTER, NULL, NULL, NULL);
-	//if (opops != NULL) CSLDestroy(opops);
-	if (ds == NULL) return("not a good dataset");
+	GDALDatasetGuard ds(GDALOpenEx(filename.c_str(), GDAL_OF_MULTIDIM_RASTER, NULL, NULL, NULL));
+	if (!ds) return("not a good dataset");
 
 	std::vector <char *> options_char = string_to_charpnt(options);
 	GDALMultiDimInfoOptions* opt = GDALMultiDimInfoOptionsNew(options_char.data(), NULL);
 
 	char *val = GDALMultiDimInfo(ds, opt);
-	std::string out = val;
-	CPLFree(val);
+	std::string out = "";
+	if (val != NULL) {
+		out = val;
+		CPLFree(val);
+	}
 	GDALMultiDimInfoOptionsFree(opt);
-	GDALClose(ds);
 	return out;
 }
 
@@ -582,7 +579,7 @@ bool getNAvalue(GDALDataType gdt, double &naval) {
 	} else if (gdt == GDT_Byte) {
 		naval = 255;
 
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 // no Int64
 #else 
 	} else if (gdt == GDT_UInt64) {
@@ -591,7 +588,7 @@ bool getNAvalue(GDALDataType gdt, double &naval) {
 		naval = INT64_MIN;
 #endif
 
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 7
+#if GDAL_VERSION_NUM < 3070000
 // no INT1S
 #else 
 	} else if (gdt == GDT_Int8) {
@@ -600,6 +597,48 @@ bool getNAvalue(GDALDataType gdt, double &naval) {
 	} else {
 		naval = NAN;
 		return false;
+	}
+	return true;
+}
+
+// True if naflag can actually appear in cells of type gdt. GDAL sometimes
+// reports NoData outside the storage type (e.g. Byte NoData=-1 on RGB
+// GeoTIFFs). Treating those as real NA metadata makes writers invent a
+// different integer sentinel (255) and turns valid data into NA.
+bool naflagValidForType(GDALDataType gdt, double naflag) {
+	if (std::isnan(naflag)) {
+		return (gdt == GDT_Float32 || gdt == GDT_Float64);
+	}
+	if (gdt == GDT_Byte) {
+		return naflag >= 0.0 && naflag <= 255.0 && naflag == std::floor(naflag);
+	}
+	if (gdt == GDT_UInt16) {
+		return naflag >= 0.0 && naflag <= (double)UINT16_MAX && naflag == std::floor(naflag);
+	}
+	if (gdt == GDT_Int16) {
+		return naflag >= (double)INT16_MIN && naflag <= (double)INT16_MAX && naflag == std::floor(naflag);
+	}
+	if (gdt == GDT_UInt32) {
+		return naflag >= 0.0 && naflag <= (double)UINT32_MAX && naflag == std::floor(naflag);
+	}
+	if (gdt == GDT_Int32) {
+		return naflag >= (double)INT32_MIN && naflag <= (double)INT32_MAX && naflag == std::floor(naflag);
+	}
+#if GDAL_VERSION_NUM >= 3070000
+	if (gdt == GDT_Int8) {
+		return naflag >= -128.0 && naflag <= 127.0 && naflag == std::floor(naflag);
+	}
+#endif
+#if GDAL_VERSION_NUM >= 3050000
+	if (gdt == GDT_UInt64) {
+		return naflag >= 0.0 && naflag == std::floor(naflag);
+	}
+	if (gdt == GDT_Int64) {
+		return naflag == std::floor(naflag);
+	}
+#endif
+	if (gdt == GDT_Float32 || gdt == GDT_Float64) {
+		return true;
 	}
 	return true;
 }
@@ -622,7 +661,7 @@ bool getGDALDataType(std::string datatype, GDALDataType &gdt) {
 	} else if (datatype == "INT1U") {
 		gdt = GDT_Byte;
 
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 // no Int64
 #else 
 	} else if (datatype == "INT8U") {
@@ -631,7 +670,7 @@ bool getGDALDataType(std::string datatype, GDALDataType &gdt) {
 		gdt = GDT_Int64;
 #endif
 
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 7
+#if GDAL_VERSION_NUM < 3070000
 // no Int8
 #else 
 	} else if (datatype == "INT1S") {
@@ -650,7 +689,7 @@ bool getGDALDataType(std::string datatype, GDALDataType &gdt) {
 
 
 bool GDALsetSRS(GDALDatasetH &hDS, const std::string &crs) {
-	OGRSpatialReferenceH hSRS = OSRNewSpatialReference( NULL );
+	OSRGuard hSRS(OSRNewSpatialReference( NULL ));
 	OGRErr erro = OSRSetFromUserInput(hSRS, crs.c_str());
 	if (erro == 4) {
 		return false ;
@@ -662,7 +701,6 @@ bool GDALsetSRS(GDALDatasetH &hDS, const std::string &crs) {
 #else
 	OSRExportToWkt( hSRS, &pszSRS_WKT );
 #endif
-	OSRDestroySpatialReference( hSRS );
 	GDALSetProjection( hDS, pszSRS_WKT );
 	CPLFree( pszSRS_WKT );
 	return true;
@@ -684,7 +722,7 @@ bool SpatRaster::as_gdalvrt(GDALDatasetH &hVRT, SpatOptions &opt) {
 		addWarning("cannot set SRS");
 	}
 
-	char** papszOptions = NULL;
+	CSLGuard papszOptions;
 	SpatRaster RS;
 	GDALDatasetH DS;
 	for (size_t i=0; i<nlyr(); i++) {
@@ -694,23 +732,23 @@ bool SpatRaster::as_gdalvrt(GDALDatasetH &hVRT, SpatOptions &opt) {
 			setError("cannot open datasource");
 			return false;
 		}
-		papszOptions = CSLSetNameValue(papszOptions, "SourceFilename", filename.c_str());
+		papszOptions.setNameValue("SourceFilename", filename.c_str());
 		size_t n = source[i].layers.size();
 		for (size_t j=0; j<n; j++) {
 			std::string sband = std::to_string(source[i].layers[j] + 1);
-			papszOptions = CSLSetNameValue(papszOptions, "SourceBand", sband.c_str());
+			papszOptions.setNameValue("SourceBand", sband.c_str());
 			GDALAddBand(hVRT, GDT_Float64, papszOptions);
 		}
 	}
-	CSLDestroy(papszOptions);
 	return true;
 }
 
 
 
-bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions &opt) {
+bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions &opt, std::vector<size_t> *bands) {
 
 	size_t isrc = src < 0 ? 0 : src;
+	if (bands) *bands = source[isrc].layers;
 
 	bool fromfile = !source[isrc].memory;
 
@@ -756,7 +794,7 @@ bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions 
 				setError(tmp.getError());
 				return false;
 			}
-			return tmp.open_gdal(hDS, 0, update, opt);
+			return tmp.open_gdal(hDS, 0, update, opt, bands);
 		}
 	}
 #endif
@@ -802,6 +840,12 @@ bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions 
 		} else {
 			nl = source[src].layers.size();
 		}
+		// The memory dataset already contains the selected layers in order.
+		if (bands) {
+			bands->resize(nl);
+			std::iota(bands->begin(), bands->end(), 0);
+		}
+
 		size_t ncls = nrow() * ncol();
 		GDALDriverH hDrv = GDALGetDriverByName("MEM");
 
@@ -824,15 +868,16 @@ bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions 
 
 		size_t nr = nrow();
 		size_t nc = ncol();
-		hDS = GDALCreate(hDrv, "", nc, nr, nl, GDT_Float64, NULL);
-		if (hDS == NULL) return false;
+		GDALDatasetGuard hDSGuard(GDALCreate(hDrv, "", nc, nr, nl, GDT_Float64, NULL));
+		if (!hDSGuard) return false;
 
 		std::vector<double> rs = resolution();
 		SpatExtent extent = getExtent();
 		double adfGeoTransform[6] = { extent.xmin, rs[0], 0, extent.ymax, 0, -1 * rs[1] };
-		GDALSetGeoTransform(hDS, adfGeoTransform);
+		GDALSetGeoTransform(hDSGuard, adfGeoTransform);
 
-		if (!GDALsetSRS(hDS, source[0].srs.wkt)) {
+		GDALDatasetH hTmp = hDSGuard.get();
+		if (!GDALsetSRS(hTmp, source[0].srs.wkt)) {
 			setError("cannot set SRS");
 			return false;
 		}
@@ -858,7 +903,7 @@ bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions 
 			}
 
 			for (size_t i=0; i < nl; i++) {
-				GDALRasterBandH hBand = GDALGetRasterBand(hDS, i+1);
+				GDALRasterBandH hBand = GDALGetRasterBand(hDSGuard, i+1);
 				GDALSetRasterNoDataValue(hBand, NAN);
 				GDALSetDescription(hBand, nms[i].c_str());
 
@@ -870,6 +915,7 @@ bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions 
 				}
 			}
 		}
+		hDS = hDSGuard.release();
 	}
 
 	return true;
@@ -1079,7 +1125,7 @@ bool SpatRaster::create_gdalDS(GDALDatasetH &hDS, std::string filename, std::str
 
 	double naflag = opt.NAflag; //NAN;
 	GDALDataType gdt;
-	char **papszOptions = NULL;
+	CSLGuard papszOptions;
 	if (driver != "MEM") {
 		std::string datatype = opt.get_datatype();
 		if (!getGDALDataType(datatype, gdt)) {
@@ -1095,7 +1141,7 @@ bool SpatRaster::create_gdalDS(GDALDatasetH &hDS, std::string filename, std::str
 			return(false);
 		}
 
-		papszOptions = set_GDAL_options(driver, diskNeeded, false, opt.parallel, opt.threads, opt.gdal_options);
+		papszOptions.reset(set_GDAL_options(driver, diskNeeded, false, opt.parallel, opt.threads, opt.gdal_options));
 
 		if (datatype == "INT4S") {
 			naflag = INT32_MIN; //-2147483648;
@@ -1109,7 +1155,7 @@ bool SpatRaster::create_gdalDS(GDALDatasetH &hDS, std::string filename, std::str
 			naflag = 255; // ?;
 		} else if (datatype == "INT1S") {
 			naflag = -128; 
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 // no Int64
 #else 
 		} else if (datatype == "INT8S") {
@@ -1123,14 +1169,18 @@ bool SpatRaster::create_gdalDS(GDALDatasetH &hDS, std::string filename, std::str
 		getGDALDataType(opt.get_datatype(), gdt);
 	}
 	const char *pszFilename = filename.c_str();
-	hDS = GDALCreate(hDrv, pszFilename, ncol(), nrow(), nlyr(), gdt, papszOptions );
-	CSLDestroy( papszOptions );
+	GDALDatasetGuard dsGuard(GDALCreate(hDrv, pszFilename, ncol(), nrow(), nlyr(), gdt, papszOptions ));
+	papszOptions.reset();
+	if (!dsGuard) {
+		setError("cannot create GDAL dataset");
+		return false;
+	}
 
 	std::vector<std::string> nms = getNames();
 	std::vector<bool> hasCats = hasCategories();
 
 	for (size_t i=0; i < nlyr(); i++) {
-		GDALRasterBandH hBand = GDALGetRasterBand(hDS, i+1);
+		GDALRasterBandH hBand = GDALGetRasterBand(dsGuard, i+1);
 		GDALSetDescription(hBand, nms[i].c_str());
 		GDALSetRasterNoDataValue(hBand, naflag);
 		//GDALSetRasterNoDataValue(hBand, -3.4e+38);
@@ -1143,31 +1193,28 @@ bool SpatRaster::create_gdalDS(GDALDatasetH &hDS, std::string filename, std::str
 
 		if (hasCats[i]) {
 			std::vector<std::string> cats = getLabels(i);
-			char **names = NULL;
+			CSLGuard names;
 			for (size_t j = 0; j < cats.size(); j++) {
-				names = CSLAddString(names, cats[j].c_str());
+				names.addString(cats[j].c_str());
 			}
 			CPLErr err = GDALSetRasterCategoryNames(hBand, names);
 			if (err != CE_None) {
 				addWarning("could not write categories");
 			}
-			CSLDestroy( names );
 		}
 	}
 
 	std::vector<double> rs = resolution();
 	SpatExtent e = getExtent();
 	double adfGeoTransform[6] = { e.xmin, rs[0], 0, e.ymax, 0, -1 * rs[1] };
-	GDALSetGeoTransform( hDS, adfGeoTransform);
+	GDALSetGeoTransform( dsGuard, adfGeoTransform);
 
 	std::string wkt = getSRS("wkt");
 	if (!wkt.empty()) {
-		OGRSpatialReferenceH hSRS = OSRNewSpatialReference( NULL );
+		OSRGuard hSRS(OSRNewSpatialReference( NULL ));
 		OGRErr erro = OSRSetFromUserInput(hSRS, wkt.c_str());
 		if (erro == 4) {
 			setError("CRS failure");
-			OSRDestroySpatialReference( hSRS );
-			GDALClose(hDS);
 			return false;
 		}
 		char *pszSRS_WKT = NULL;
@@ -1178,10 +1225,10 @@ bool SpatRaster::create_gdalDS(GDALDatasetH &hDS, std::string filename, std::str
 			OSRExportToWkt( hSRS, &pszSRS_WKT );
 		#endif
 
-		GDALSetProjection( hDS, pszSRS_WKT );
+		GDALSetProjection( dsGuard, pszSRS_WKT );
 		CPLFree(pszSRS_WKT);
-		OSRDestroySpatialReference( hSRS );
 	}
+	hDS = dsGuard.release();
 	return true;
 }
 
@@ -1196,15 +1243,15 @@ std::vector<std::string> SpatRaster::getAllFiles() {
 
 		if (source[src].memory) continue;
 
-		GDALDataset *poDS = openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR, source[src].open_drivers, source[src].open_ops);
-		if( poDS == NULL )  {
+		GDALDatasetGuard poDS(openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR, source[src].open_drivers, source[src].open_ops));
+		if( !poDS )  {
 			continue;
 		}
 
-		char **filelist = poDS->GetFileList();
-		if (filelist != NULL) {
-			for (size_t i=0; filelist[i] != NULL; i++) {
-				files.push_back(filelist[i]);
+		CSLGuard filelist(poDS->GetFileList());
+		if (filelist) {
+			for (size_t i=0; filelist.get()[i] != NULL; i++) {
+				files.push_back(filelist.get()[i]);
 			}
 
 			std::vector<std::string> exts = {".vat.dbf", ".vat.cpg", ".json", ".aux.xml"};
@@ -1215,8 +1262,6 @@ std::vector<std::string> SpatRaster::getAllFiles() {
 				}
 			}
 		}
-		CSLDestroy(filelist);
-		GDALClose( (GDALDatasetH) poDS );
 	}
 
 	for (size_t i=0; i<files.size(); i++) {
@@ -1324,11 +1369,11 @@ bool gdal_ds_create(SpatRaster x, GDALDatasetH &hDS, std::string filename, std::
 
 	msg = "";
 
-	char **papszOptions = NULL;
+	CSLGuard papszOptions;
 	for (size_t i=0; i < foptions.size(); i++) {
 		std::vector<std::string> wopt = strsplit(foptions[i], "=");
 		if (wopt.size() == 2) {
-			papszOptions = CSLSetNameValue( papszOptions, wopt[0].c_str(), wopt[1].c_str() );
+			papszOptions.setNameValue(wopt[0].c_str(), wopt[1].c_str());
 		}
 	}
 
@@ -1336,13 +1381,17 @@ bool gdal_ds_create(SpatRaster x, GDALDatasetH &hDS, std::string filename, std::
 	GDALDriverH hDrv = GDALGetDriverByName(pszFormat);
 
 	const char *pszFilename = filename.c_str();
-	hDS = GDALCreate(hDrv, pszFilename, x.ncol(), x.nrow(), x.nlyr(), GDT_Float64, papszOptions );
-	CSLDestroy( papszOptions );
+	GDALDatasetGuard dsGuard(GDALCreate(hDrv, pszFilename, x.ncol(), x.nrow(), x.nlyr(), GDT_Float64, papszOptions ));
+	papszOptions.reset();
+	if (!dsGuard) {
+		msg = "cannot create GDAL dataset";
+		return false;
+	}
 
 	GDALRasterBandH hBand;
 	std::vector<std::string> nms = x.getNames();
 	for (size_t i=0; i < x.nlyr(); i++) {
-		hBand = GDALGetRasterBand(hDS, i+1);
+		hBand = GDALGetRasterBand(dsGuard, i+1);
 		GDALSetDescription(hBand, nms[i].c_str());
 		GDALSetRasterNoDataValue(hBand, NAN);
 		//GDALSetRasterNoDataValue(hBand, -3.4e+38);
@@ -1352,23 +1401,22 @@ bool gdal_ds_create(SpatRaster x, GDALDatasetH &hDS, std::string filename, std::
 	std::vector<double> rs = x.resolution();
 	SpatExtent e = x.getExtent();
 	double adfGeoTransform[6] = { e.xmin, rs[0], 0, e.ymax, 0, -1 * rs[1] };
-	GDALSetGeoTransform( hDS, adfGeoTransform);
+	GDALSetGeoTransform( dsGuard, adfGeoTransform);
 
-	OGRSpatialReferenceH hSRS = OSRNewSpatialReference( NULL );
+	OSRGuard hSRS(OSRNewSpatialReference( NULL ));
 	std::vector<std::string> srs = x.getSRS();
 	std::string wkt = srs[1];
 	OGRErr erro = OSRSetFromUserInput(hSRS, wkt.c_str());
 	if (erro == 4) {
 		msg = "CRS failure";
-		OSRDestroySpatialReference( hSRS );
 		return false;
 	}
 
 	char *pszSRS_WKT = NULL;
 	OSRExportToWkt( hSRS, &pszSRS_WKT );
-	GDALSetProjection( hDS, pszSRS_WKT );
+	GDALSetProjection( dsGuard, pszSRS_WKT );
 	CPLFree(pszSRS_WKT);
-	OSRDestroySpatialReference( hSRS );
+	hDS = dsGuard.release();
 	return true;
 }
 
@@ -1417,16 +1465,17 @@ bool SpatRaster::open_gdal(GDALDatasetH &hDS) {
 		double adfGeoTransform[6] = { extent.xmin, rs[0], 0, extent.ymax, 0, -1 * rs[1] };
 		GDALSetGeoTransform(hDS, adfGeoTransform);
 
-		OGRSpatialReferenceH hSRS = OSRNewSpatialReference( NULL );
+		OSRGuard hSRS(OSRNewSpatialReference( NULL ));
 		std::string crs = srs.wkt;
 		OGRErr erro = OSRSetFromUserInput(hSRS, crs.c_str());
 		if (erro == 4) {
+			GDALClose(hDS);
+			hDS = NULL;
 			setError("CRS failure");
 			return false ;
 		}
 		char *pszSRS_WKT = NULL;
 		OSRExportToWkt( hSRS, &pszSRS_WKT );
-		OSRDestroySpatialReference( hSRS );
 		GDALSetProjection( hDS, pszSRS_WKT );
 		CPLFree( pszSRS_WKT );
 

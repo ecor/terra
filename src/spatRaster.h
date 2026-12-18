@@ -15,6 +15,9 @@
 // You should have received a copy of the GNU General Public License
 // along with spat. If not, see <http://www.gnu.org/licenses/>.
 
+#ifndef SPATRASTER_GUARD
+#define SPATRASTER_GUARD
+
 #include <fstream>
 #include <numeric>
 #include <map>
@@ -59,7 +62,7 @@ class SpatRasterSource {
 	public:
 #ifdef useGDAL
 		GDALDataset* gdalconnection;
-#if GDAL_VERSION_MAJOR >= 3 && GDAL_VERSION_MINOR >= 4
+#if GDAL_VERSION_NUM >= 3040000
 		std::shared_ptr<GDALMDArray> m_array;
 #endif
 #endif
@@ -309,7 +312,7 @@ class SpatRaster {
 		bool gdal_approx = true;
 		bool gdal_minmax = true;
 #ifdef useGDAL
-#if GDAL_VERSION_MAJOR >= 3 && GDAL_VERSION_MINOR >= 4
+#if GDAL_VERSION_NUM >= 3040000
 		// Shared cache for the currently open multidim dataset. Reused across
 		// sources that share the same filename+drivers so that we do not have
 		// to re-open (and re-scan) the file for every source.
@@ -663,6 +666,7 @@ class SpatRaster {
 
 		//bool writeValues2(std::vector<std::vector<double>> &vals, size_t startrow, size_t nrows);
 		bool writeStop();
+		void writeAbort();
 		bool writeHDR(std::string filename);
 		std::string make_vrt(std::vector<std::string> filenames, std::vector<std::string> options, SpatOptions &opt);
 		bool write_aux_json(std::string filename);
@@ -965,7 +969,8 @@ class SpatRaster {
 		SpatRaster rasterizePoints(std::vector<double>&x, std::vector<double> &y, std::string fun, std::vector<double> &values, bool narm, double background, SpatOptions &opt);
 		SpatRaster rasterizePoints(SpatVector &x, std::string fun, std::vector<double> &values, bool narm, double background, SpatOptions &opt);
 		void rasterizeCellsWeights(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt); 
-		void rasterizeCellsExact(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt); 
+		void rasterizeCellsExact(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt);
+		void rasterizeCellsExactGEOS(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt); 
 		void rasterizeLinesLength(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt);
 
 
@@ -1046,7 +1051,7 @@ class SpatRaster {
 		bool getDSh(GDALDatasetH &rstDS, SpatRaster &out, std::string &filename, std::string &driver, double &naval, bool update, double background, SpatOptions &opt);
 		bool getDShMEM(GDALDatasetH &rstDS, SpatRaster &out, double &naval, double background, SpatOptions &opt);
 
-		bool open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions &opt);
+		bool open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions &opt, std::vector<size_t> *bands=nullptr);
 		bool create_gdalDS(GDALDatasetH &hDS, std::string filename, std::string driver, bool fill, double fillvalue, std::vector<bool> has_so, std::vector<double> scale, std::vector<double> offset, SpatOptions& opt);
 		bool from_gdalMEM(GDALDatasetH hDS, bool set_geometry, bool get_values);
 
@@ -1093,4 +1098,8 @@ class SpatRaster {
 
 //		SpatRaster panSharpen(SpatRaster pan, SpatOptions &opt);	
 };
+
+#include "spatGuard.h"
+
+#endif // SPATRASTER_GUARD
 

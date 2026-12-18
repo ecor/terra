@@ -353,14 +353,15 @@ bool can_transform(std::string fromCRS, std::string toCRS) {
 	}
 
 	OGRCoordinateTransformation *poCT = nullptr;
-    CPLPushErrorHandler(EmptyErrorHandler);
-	try {
-		poCT = OGRCreateCoordinateTransformation(&source, &target);
-	} catch(...) {
-		OCTDestroyCoordinateTransformation(poCT);
-		return false;
+	{
+		CPLErrorHandlerGuard errGuard(EmptyErrorHandler);
+		try {
+			poCT = OGRCreateCoordinateTransformation(&source, &target);
+		} catch(...) {
+			OCTDestroyCoordinateTransformation(poCT);
+			return false;
+		}
 	}
-    CPLPopErrorHandler();
 	if (poCT == NULL) {
 		OCTDestroyCoordinateTransformation(poCT);
 		return false;
@@ -551,7 +552,7 @@ SpatVector SpatVector::project(std::string crs, bool partial, std::string pipeli
 	std::vector<size_t> keeprows;
 
 	if (partial) {
-		#if GDAL_VERSION_MAJOR >= 2 && GDAL_VERSION_MINOR > 1
+		#if GDAL_VERSION_NUM >= 2020000
 		poCT->SetEmitErrors(false);
 		#endif
 		std::string gt = type();

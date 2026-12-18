@@ -206,17 +206,18 @@ SpatRaster SpatRaster::arith(SpatRaster x, std::string oper, bool falseNA, SpatO
 		return(out);
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
-	if (!x.readStart()) {
+	SpatReadGuard x_rg(x);
+	if (!x_rg.start()) {
 		out.setError(x.getError());
 		return(out);
 	}
- 	if (!out.writeStart(opt, filenames())) {
-		readStop();
-		x.readStop();
+ 	SpatWriteGuard wg(out);
+ 	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -281,9 +282,9 @@ SpatRaster SpatRaster::arith(SpatRaster x, std::string oper, bool falseNA, SpatO
 		if (!out.writeBlock(a, i)) return out;
 
 	}
-	out.writeStop();
-	readStop();
-	x.readStop();
+	wg.stop();
+	rg.stop();
+	x_rg.stop();
 	return(out);
 }
 
@@ -293,13 +294,14 @@ SpatRaster SpatRaster::apply_so(SpatOptions &opt) {
 		out.setError("raster has no values"); // or warn and treat as NA?
 		return out;
 	}
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -308,8 +310,8 @@ SpatRaster SpatRaster::apply_so(SpatOptions &opt) {
 		readBlock(a, out.bs, i);
 		if (!out.writeBlock(a, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 
 
@@ -346,13 +348,14 @@ SpatRaster SpatRaster::arith(double x, std::string oper, bool reverse, bool fals
 		}
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -424,8 +427,8 @@ SpatRaster SpatRaster::arith(double x, std::string oper, bool reverse, bool fals
 
 		if (!out.writeBlock(a, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -489,13 +492,14 @@ SpatRaster SpatRaster::arith(std::vector<double> x, std::string oper, bool rever
 		}
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -599,8 +603,8 @@ SpatRaster SpatRaster::arith(std::vector<double> x, std::string oper, bool rever
 
 		if (!out.writeBlock(v, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -678,13 +682,14 @@ SpatRaster SpatRaster::arith_m(std::vector<double> x, std::string oper, std::vec
 		}
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -782,8 +787,8 @@ SpatRaster SpatRaster::arith_m(std::vector<double> x, std::string oper, std::vec
 		}
 		if (!out.writeBlock(v, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -841,14 +846,15 @@ SpatRaster SpatRaster::math(std::string fun, SpatOptions &opt) {
 		mathFun = static_cast<double(*)(double)>(trunc);
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -872,8 +878,8 @@ SpatRaster SpatRaster::math(std::string fun, SpatOptions &opt) {
 #endif
 		if (!out.writeBlock(a, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -892,14 +898,15 @@ SpatRaster SpatRaster::math2(std::string fun, unsigned digits, SpatOptions &opt)
 
 	if (digits == 0) out.setValueType(1);
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	for (size_t i = 0; i < out.bs.n; i++) {
@@ -912,8 +919,8 @@ SpatRaster SpatRaster::math2(std::string fun, unsigned digits, SpatOptions &opt)
 		}
 		if (!out.writeBlock(a, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -977,14 +984,15 @@ SpatRaster SpatRaster::trig(std::string fun, SpatOptions &opt) {
 		trigFun = tan_pi;
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	for (size_t i = 0; i < out.bs.n; i++) {
@@ -1009,8 +1017,8 @@ SpatRaster SpatRaster::trig(std::string fun, SpatOptions &opt) {
 
 		if (!out.writeBlock(a, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -1023,17 +1031,18 @@ SpatRaster SpatRaster::atan_2(SpatRaster x, SpatOptions &opt) {
 		return out;
 	} 
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
-	if (!x.readStart()) {
+	SpatReadGuard x_rg(x);
+	if (!x_rg.start()) {
 		out.setError(x.getError());
 		return(out);
 	}
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
-		x.readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	for (size_t i = 0; i < out.bs.n; i++) {
@@ -1051,9 +1060,9 @@ SpatRaster SpatRaster::atan_2(SpatRaster x, SpatOptions &opt) {
 		}
 		if (!out.writeBlock(d, i)) return out;
 	}
-	out.writeStop();
-	readStop();
-	x.readStop();
+	wg.stop();
+	rg.stop();
+	x_rg.stop();
 	return(out);
 }
 
@@ -1125,12 +1134,13 @@ inline void logical_or(std::vector<double>& a, const std::vector<double>& b) {
 SpatRaster SpatRaster::isnot(bool falseNA, SpatOptions &opt) {
 	SpatRaster out = geometry();
 	out.setValueType(3);
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	if (falseNA) {
@@ -1154,8 +1164,8 @@ SpatRaster SpatRaster::isnot(bool falseNA, SpatOptions &opt) {
 
 		}
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -1178,17 +1188,19 @@ SpatRaster SpatRaster::logic(SpatRaster x, std::string oper, SpatOptions &opt) {
 		return(out);
 	}
 
- 	if (!readStart()) {
+ 	SpatReadGuard rg(*this);
+ 	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
-	if (!x.readStart()) {
+	SpatReadGuard x_rg(x);
+	if (!x_rg.start()) {
 		out.setError(x.getError());
 		return(out);
 	}
 
- 	if (!out.writeStart(opt, filenames())) {
-		readStop();
+ 	SpatWriteGuard wg(out);
+ 	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	for (size_t i = 0; i < out.bs.n; i++) {
@@ -1205,9 +1217,9 @@ SpatRaster SpatRaster::logic(SpatRaster x, std::string oper, SpatOptions &opt) {
 		if (!out.writeBlock(a, i)) return out;
 
 	}
-	out.writeStop();
-	readStop();
-	x.readStop();
+	wg.stop();
+	rg.stop();
+	x_rg.stop();
 	return(out);
 }
 
@@ -1225,13 +1237,14 @@ SpatRaster SpatRaster::logic(double x, std::string oper, SpatOptions &opt) {
 	}
 
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	std::vector<double> v, m;
@@ -1285,8 +1298,8 @@ SpatRaster SpatRaster::logic(double x, std::string oper, SpatOptions &opt) {
 		} 
 		if (!out.writeBlock(a, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -1310,13 +1323,14 @@ SpatRaster SpatRaster::logic(std::vector<double> x, std::string oper, SpatOption
 		return out;
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	std::vector<double> v, m;
@@ -1335,8 +1349,8 @@ SpatRaster SpatRaster::logic(std::vector<double> x, std::string oper, SpatOption
 		} 
 		if (!out.writeBlock(a, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -1354,14 +1368,15 @@ SpatRaster SpatRaster::cum(std::string fun, bool narm, SpatOptions &opt) {
 		return out;
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	size_t nl = out.nlyr();
@@ -1391,8 +1406,8 @@ SpatRaster SpatRaster::cum(std::string fun, bool narm, SpatOptions &opt) {
 		if (!out.writeBlock(a, i)) return out;
 
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -1427,14 +1442,15 @@ SpatRaster SpatRaster::summary_numb(std::string fun, std::vector<double> add, bo
 		sumFun = getFun(fun);
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
 	opt.ncopies = std::max(opt.ncopies, nlyr() * 2);
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	size_t nl = nlyr();
@@ -1455,8 +1471,8 @@ SpatRaster SpatRaster::summary_numb(std::string fun, std::vector<double> add, bo
 		if (!out.writeBlock(b, i)) return out;
 
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -1484,13 +1500,14 @@ SpatRaster SpatRaster::modal(std::vector<double> add, std::string ties, bool nar
 	}
 	size_t ities = std::distance(f.begin(), it);
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -1515,8 +1532,8 @@ SpatRaster SpatRaster::modal(std::vector<double> add, std::string ties, bool nar
 		}
 		if (!out.writeBlock(b, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -1529,14 +1546,15 @@ SpatRaster SpatRaster::range(std::vector<double> add, bool narm, SpatOptions &op
 	out.source[0].setName(1, "range_max");
   	if (!hasValues()) { return out; }
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	size_t nl = nlyr();
@@ -1559,8 +1577,8 @@ SpatRaster SpatRaster::range(std::vector<double> add, bool narm, SpatOptions &op
 		if (!out.writeBlock(b, i)) return out;
 
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -1590,16 +1608,17 @@ SpatRaster SpatRasterStack::summary_numb(std::string fun, std::vector<double> ad
 		sumFun = getFun(fun);
 	}
 
+	SpatReadGuardList rgl;
 	for (size_t i=0; i < ns; i++) {
-		if (!ds[i].readStart()) {
+		if (!rgl.start(ds[i])) {
 			out.setError(ds[i].getError());
 			return(out);
 		}
 	}
 
 
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+  	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	std::vector<double> v(ns);
@@ -1622,10 +1641,8 @@ SpatRaster SpatRasterStack::summary_numb(std::string fun, std::vector<double> ad
 		if (!out.writeBlock(b, i)) return out;
 
 	}
-	for (size_t i=0; i < ns; i++) {
-		ds[i].readStop();
-	}
-	out.writeStop();
+	rgl.stop();
+	wg.stop();
 	return(out);
 }
 
@@ -1643,13 +1660,14 @@ SpatRaster SpatRaster::isnan(bool falseNA, SpatOptions &opt) {
 	out.setValueType(3);
 
     if (!hasValues()) return out;
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	if (falseNA) {
@@ -1667,8 +1685,8 @@ SpatRaster SpatRaster::isnan(bool falseNA, SpatOptions &opt) {
 			if (!out.writeBlock(v, i)) return out;
 		}
 	}
-	readStop();
-	out.writeStop();
+	rg.stop();
+	wg.stop();
 	return(out);
 }
 
@@ -1680,13 +1698,14 @@ SpatRaster SpatRaster::anynan(bool falseNA, SpatOptions &opt) {
 	out.setValueType(3);
 
     if (!hasValues()) return out;
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	double inval = falseNA ? NAN : 0;
@@ -1708,8 +1727,8 @@ SpatRaster SpatRaster::anynan(bool falseNA, SpatOptions &opt) {
 		}
 		if (!out.writeBlock(w, i)) return out;
 	}
-	readStop();
-	out.writeStop();
+	rg.stop();
+	wg.stop();
 	return(out);
 }
 
@@ -1720,13 +1739,14 @@ SpatRaster SpatRaster::nonan(bool falseNA, SpatOptions &opt) {
 	out.setValueType(3);
 
     if (!hasValues()) return out;
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	double inval = falseNA ? NAN : 0;
@@ -1748,8 +1768,8 @@ SpatRaster SpatRaster::nonan(bool falseNA, SpatOptions &opt) {
 		}
 		if (!out.writeBlock(w, i)) return out;
 	}
-	readStop();
-	out.writeStop();
+	rg.stop();
+	wg.stop();
 	return(out);
 }
 
@@ -1761,14 +1781,15 @@ SpatRaster SpatRaster::allnan(bool falseNA, SpatOptions &opt) {
 	out.setValueType(3);
 
     if (!hasValues()) return out;
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 	double outval = falseNA ? NAN : 0;
 
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	size_t nl = nlyr();
@@ -1789,8 +1810,8 @@ SpatRaster SpatRaster::allnan(bool falseNA, SpatOptions &opt) {
 		}
 		if (!out.writeBlock(w, i)) return out;
 	}
-	readStop();
-	out.writeStop();
+	rg.stop();
+	wg.stop();
 	return(out);
 }
 
@@ -1800,12 +1821,13 @@ SpatRaster SpatRaster::isnotnan(bool falseNA, SpatOptions &opt) {
 	out.setValueType(3);
     if (!hasValues()) return out;
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	if (falseNA) {
@@ -1823,8 +1845,8 @@ SpatRaster SpatRaster::isnotnan(bool falseNA, SpatOptions &opt) {
 			if (!out.writeBlock(v, i)) return out;
 		}
 	}
-	readStop();
-	out.writeStop();
+	rg.stop();
+	wg.stop();
 	return(out);
 }
 
@@ -1867,13 +1889,14 @@ SpatRaster SpatRaster::countnan(long n, SpatOptions &opt) {
 	}
 
     if (!hasValues()) return out;
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	size_t nl = nlyr();
@@ -1923,8 +1946,8 @@ SpatRaster SpatRaster::countnan(long n, SpatOptions &opt) {
 			if (!out.writeBlock(w, i)) return out;
 		}
 	}
-	readStop();
-	out.writeStop();
+	rg.stop();
+	wg.stop();
 	return(out);
 }
 
@@ -1934,12 +1957,13 @@ SpatRaster SpatRaster::isfinite(bool falseNA, SpatOptions &opt) {
 	out.setValueType(3);
     if (!hasValues()) return out;
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	if (falseNA) {
@@ -1957,8 +1981,8 @@ SpatRaster SpatRaster::isfinite(bool falseNA, SpatOptions &opt) {
 			if (!out.writeBlock(v, i)) return out;
 		}
 	}
-	readStop();
-	out.writeStop();
+	rg.stop();
+	wg.stop();
 	return(out);
 }
 
@@ -1969,12 +1993,13 @@ SpatRaster SpatRaster::isinfinite(bool falseNA, SpatOptions &opt) {
 
     if (!hasValues()) return out;
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	if (falseNA) {
@@ -1992,8 +2017,8 @@ SpatRaster SpatRaster::isinfinite(bool falseNA, SpatOptions &opt) {
 			if (!out.writeBlock(v, i)) return out;
 		}
 	}
-	readStop();
-	out.writeStop();
+	rg.stop();
+	wg.stop();
 	return(out);
 }
 
@@ -2014,7 +2039,8 @@ std::vector<std::vector<double>> SpatRaster::where(std::string what, bool values
 		return out;
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		return(out);
 	}
 	BlockSize bs = getBlockSize(opt);
@@ -2065,7 +2091,7 @@ std::vector<std::vector<double>> SpatRaster::where(std::string what, bool values
 			}
 		}
 	}
-	readStop();
+	rg.stop();
 
 	if (values) {
 		for (size_t j=0; j<nl; j++) {
